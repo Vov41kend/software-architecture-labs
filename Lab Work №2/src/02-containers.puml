@@ -1,0 +1,41 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+title Диаграмма контейнеров L2 (Система скупки и переработки электроники, 8)
+
+Person(customer, "Клиент", "Сдает технику онлайн или в киоске ТЦ")
+Person(inspector, "Инспектор", "Проводит инспекцию устройств")
+Person(manager, "Менеджер каталога", "Управляет типами техники и правилами")
+
+System_Boundary(tradein_system, "Система скупки и переработки электроники") {
+Container(web_spa, "Web SPA", "Container: SPA | React 18 + TypeScript", "Веб-интерфейс для клиентов, рабочие места инспектора и менеджера каталога")
+Container(kiosk_ui, "Kiosk UI", "Container: Kiosk PWA | React 18", "Сенсорный интерфейс киосков в ТЦ для экспресс-оценки и приема техники")
+Container(core_api, "Core Trade-In API", "Container: API | Python 3.12 / FastAPI", "Микроядро системы и подключаемые плагины правил оценки и инспекции")
+Container(worker, "Integration & Cleanup Worker", "Container: Worker | Python 3.12 / Celery", "Асинхронная публикация на eBay, передача на утилизацию, уведомления и очистка неактивных типов")
+ContainerQueue(broker, "Message Broker", "Container: Message Broker | RabbitMQ 3.13", "Очереди асинхронных событий и фоновых задач")
+ContainerDb(db, "Main Database", "Container: Database | PostgreSQL 16", "Хранение заявок, каталога типов, конфигураций плагинов, актов инспекции и выплат")
+}
+
+System_Ext(payment_gw, "Платёжный шлюз", "Выплаты клиентам")
+System_Ext(marketplace, "Внешние торговые площадки", "Перепродажа рабочей техники")
+System_Ext(recycling_partner, "Система партнёра по утилизации", "Безопасное уничтожение техники")
+System_Ext(notification_svc, "Сервис уведомлений", "Email / SMS уведомления")
+
+Rel(customer, web_spa, "Оценивает и сдает технику онлайн", "HTTPS")
+Rel(customer, kiosk_ui, "Оценивает и сдает технику в ТЦ", "Touch UI / HTTPS")
+Rel(inspector, web_spa, "Проводит инспекцию устройств", "HTTPS")
+Rel(manager, web_spa, "Добавляет типы техники и правила", "HTTPS")
+
+Rel(web_spa, core_api, "Выполняет бизнес-операции", "HTTPS/REST (JSON)")
+Rel(kiosk_ui, core_api, "Запрашивает расчет и регистрирует сдачу", "HTTPS/REST (JSON)")
+
+Rel(core_api, db, "Читает и записывает заявки, каталог и акты", "SQL / TCP")
+Rel(core_api, broker, "Публикует события (пересмотр цены, перепродажа, утилизация)", "AMQP")
+Rel(core_api, payment_gw, "Инициирует выплату и принимает статус", "HTTPS/REST, Webhooks")
+
+Rel(broker, worker, "Доставляет события и задачи на обработку", "AMQP")
+Rel(worker, db, "Читает данные заявок и удаляет неактивные типы (>12 мес.)", "SQL / TCP")
+Rel(worker, marketplace, "Публикует объявления о перепродаже", "HTTPS/REST")
+Rel(worker, recycling_partner, "Отправляет заявки на утилизацию", "HTTPS/REST")
+Rel(worker, notification_svc, "Отправляет уведомления клиентам", "HTTPS/REST, SMTP")
+@enduml
