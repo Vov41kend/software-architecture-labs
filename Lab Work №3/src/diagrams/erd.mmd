@@ -1,0 +1,64 @@
+erDiagram
+    CUSTOMERS {
+        int id PK "NOT NULL"
+        varchar phone UK "NOT NULL, UNIQUE"
+        varchar email UK "NOT NULL, UNIQUE"
+        varchar full_name "NOT NULL"
+        timestamp created_at "NOT NULL"
+    }
+
+    DEVICE_TYPES {
+        int id PK "NOT NULL"
+        varchar code UK "NOT NULL, UNIQUE"
+        varchar name "NOT NULL"
+        varchar plugin_key "NOT NULL"
+        decimal base_price "NOT NULL"
+        timestamp last_received_at "NULLABLE"
+        boolean is_active "NOT NULL"
+    }
+
+    TRADE_IN_REQUESTS {
+        int id PK "NOT NULL"
+        int customer_id FK "NOT NULL"
+        int device_type_id FK "NOT NULL"
+        varchar declared_condition "NOT NULL"
+        decimal estimated_price "NOT NULL"
+        decimal final_price "NULLABLE"
+        varchar status "NOT NULL"
+        timestamp created_at "NOT NULL"
+    }
+
+    INSPECTION_ACTS {
+        int id PK "NOT NULL"
+        int request_id FK "NOT NULL, UNIQUE"
+        int inspector_id "NOT NULL"
+        varchar actual_condition "NOT NULL"
+        jsonb checklist_json "NOT NULL"
+        varchar decision "NOT NULL"
+        timestamp inspected_at "NOT NULL"
+    }
+
+    PRICE_REVISIONS {
+        int id PK "NOT NULL"
+        int request_id FK "NOT NULL"
+        decimal old_price "NOT NULL"
+        decimal new_price "NOT NULL"
+        varchar reason "NOT NULL"
+        varchar customer_decision "NULLABLE"
+        timestamp expires_at "NOT NULL"
+    }
+
+    PAYOUTS {
+        int id PK "NOT NULL"
+        int request_id FK "NOT NULL, UNIQUE"
+        decimal amount "NOT NULL"
+        varchar status "NOT NULL"
+        varchar external_tx_id UK "NULLABLE, UNIQUE"
+        timestamp created_at "NOT NULL"
+    }
+
+    CUSTOMERS ||--o{ TRADE_IN_REQUESTS : "creates (1..*)"
+    DEVICE_TYPES ||--o{ TRADE_IN_REQUESTS : "classifies (1..*)"
+    TRADE_IN_REQUESTS ||--o| INSPECTION_ACTS : "verified_by (0..1)"
+    TRADE_IN_REQUESTS ||--o{ PRICE_REVISIONS : "has_revision (0..*)"
+    TRADE_IN_REQUESTS ||--o| PAYOUTS : "settled_by (0..1)"

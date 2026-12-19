@@ -1,0 +1,56 @@
+@startuml
+!include <C4/C4_Component>
+
+AddElementTag("focus", $bgColor="#d97706", $fontColor="#ffffff", $borderColor="#92400e")
+
+title Диаграмма компонентов L3 — выделены реализуемые компоненты UC-03 [FR-03]
+
+Container(web_spa, "Web SPA", "React 18 + TypeScript", "Клиентский и служебный веб-интерфейс")
+Container(kiosk_ui, "Kiosk UI", "React 18 / PWA", "Интерфейс киосков в ТЦ")
+
+Container_Boundary(core_api, "Core Trade-In API (Python 3.12 / FastAPI)") {
+    Component(tradein_ctrl, "TradeInController", "Component: Controller | FastAPI Router", "Прием запросов на оценку, сдачу устройства и подтверждение новой цены (FR-01, FR-02, FR-04)")
+    Component(inspection_ctrl, "InspectionController", "Component: Controller | FastAPI Router", "Эндпоинты инспекции и управления каталогом типов электроники (FR-03, FR-07)", $tags="focus")
+
+    Component(tradein_svc, "TradeInAppService", "Component: Application Service | Python", "Оркестрация оценки, создания заявок, пересмотра цены и запуска выплат (FR-01, FR-02, FR-04, FR-05)")
+    Component(inspection_svc, "InspectionAppService", "Component: Application Service | Python", "Оркестрация проверки устройства и решения: перепродажа или утилизация (FR-03, FR-04, FR-06)", $tags="focus")
+
+    Component(plugin_registry, "CatalogPluginRegistry", "Component: Domain Microkernel | Python", "Реестр и загрузчик плагинов правил по типу электроники, управление каталогом (FR-01, FR-03, FR-07)", $tags="focus")
+    Component(rule_plugins, "DeviceRulePlugins", "Component: Domain Plugins | Python Modules", "Изолированные модули правил проверки и формул оценки для каждого типа техники (FR-01, FR-03, FR-07)", $tags="focus")
+
+    Component(tradein_repo, "TradeInRepository", "Component: Repository | SQLAlchemy ORM", "Доступ к заявкам, актам инспекции и статусам выплат", $tags="focus")
+    Component(catalog_repo, "CatalogRepository", "Component: Repository | SQLAlchemy ORM", "Доступ к каталогу типов, конфигам плагинов и датам последнего приема (FR-07, FR-08)", $tags="focus")
+
+    Component(payment_client, "PaymentGatewayClient", "Component: Integration Adapter | HTTPX", "Адаптер синхронных запросов к платежному шлюзу для выплат клиентам (FR-05)")
+    Component(event_pub, "EventPublisher", "Component: Message Publisher | aio-pika", "Публикация доменных событий в брокер сообщений (FR-04, FR-06)", $tags="focus")
+}
+
+ContainerDb(db, "Main Database", "PostgreSQL 16", "Реляционная БД")
+ContainerQueue(broker, "Message Broker", "RabbitMQ 3.13", "Брокер сообщений")
+System_Ext(payment_gw, "Платежный шлюз", "Внешняя система выплат")
+
+Rel(web_spa, tradein_ctrl, "Запросы клиента", "HTTPS/REST")
+Rel(kiosk_ui, tradein_ctrl, "Запросы киоска", "HTTPS/REST")
+Rel(web_spa, inspection_ctrl, "Запросы инспектора и менеджера", "HTTPS/REST")
+
+Rel(tradein_ctrl, tradein_svc, "Вызывает use cases", "in-process call")
+Rel(inspection_ctrl, inspection_svc, "Передает данные инспекции", "in-process call")
+Rel(inspection_ctrl, plugin_registry, "Добавляет/обновляет типы и плагины", "in-process call")
+
+Rel(tradein_svc, plugin_registry, "Запрашивает расчет предварительной цены", "in-process call")
+Rel(tradein_svc, tradein_repo, "Сохраняет и обновляет заявки", "in-process call")
+Rel(tradein_svc, payment_client, "Запускает выплату после подтверждения", "in-process call")
+Rel(tradein_svc, event_pub, "Отправляет событие уведомления клиента", "in-process call")
+
+Rel(inspection_svc, plugin_registry, "Получает чек-лист и расчет цены по типу", "in-process call")
+Rel(inspection_svc, tradein_repo, "Сохраняет акт инспекции и решение", "in-process call")
+Rel(inspection_svc, event_pub, "Публикует события: пересмотр цены / eBay / утилизация", "in-process call")
+
+Rel(plugin_registry, rule_plugins, "Исполняет правила конкретного типа устройства", "in-process call")
+Rel(plugin_registry, catalog_repo, "Читает и обновляет каталог и дату активности", "in-process call")
+
+Rel(tradein_repo, db, "Чтение и запись заявок и выплат", "SQL / TCP")
+Rel(catalog_repo, db, "Чтение и запись типов и плагинов", "SQL / TCP")
+Rel(payment_client, payment_gw, "Инициирует выплату клиенту", "HTTPS/REST")
+Rel(event_pub, broker, "Публикует доменные события", "AMQP / publish")
+@enduml
