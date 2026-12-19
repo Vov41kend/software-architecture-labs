@@ -1,0 +1,68 @@
+sequenceDiagram
+    autonumber
+    actor Inspector as Web SPA (Инспектор)
+    participant Ctrl as InspectionController
+    participant Svc as InspectionAppService
+    participant Reg as CatalogPluginRegistry
+    participant Plugin as DeviceRulePlugins
+    participant CatRepo as CatalogRepository
+    participant TrRepo as TradeInRepository
+    participant DB as Main Database (PostgreSQL 16)
+    participant Pub as EventPublisher
+    participant Broker as Message Broker (RabbitMQ 3.13)
+
+    Inspector->>Ctrl: POST /api/inspections submit_inspection(request_id, inspector_id, actual_condition, checklist)
+    Ctrl->>Svc: conduct_inspection(cmd: InspectionCommand)
+
+    Svc->>TrRepo: get_request_by_id(request_id)
+    TrRepo->>DB: SELECT * FROM trade_in_requests WHERE id = request_id
+    DB-->>TrRepo: request_row
+    TrRepo-->>Svc: TradeInRequest
+
+    Svc->>Reg: evaluate_device(device_type_id, actual_condition, checklist)
+    Reg->>CatRepo: get_active_type(device_type_id)
+    CatRepo->>DB: SELECT * FROM device_types WHERE id = device_type_id AND is_active = true
+    DB-->>CatRepo: device_type_row
+    CatRepo-->>Reg: DeviceType
+
+    Reg->>Plugin: evaluate(base_price, actual_condition, checklist)
+    Plugin-->>Reg: EvaluationResult(final_price, decision)
+    Reg-->>Svc: EvaluationResult(final_price, decision)
+
+    Svc->>TrRepo: save_inspection_act(act: InspectionAct)
+    TrRepo->>DB: INSERT INTO inspection_acts (...)
+    DB-->>TrRepo: act_id
+    TrRepo-->>Svc: InspectionAct
+
+    alt actual_condition == request.declared_condition (цена подтверждена)
+        Svc->>TrRepo: update_request_status(request_id, "APPROVED", final_price)
+        TrRepo->>DB: UPDATE trade_in_requests SET status='APPROVED', final_price=...
+        DB-->>TrRepo: rows_affected=1
+        TrRepo-->>Svc: TradeInRequest
+
+        Svc->>Pub: publish_inspection_approved(request_id, final_price, decision)
+        Pub->>Broker: publish(routing_key="inspection.approved", payload)
+        Broker-->>Pub: ack
+        Pub-->>Svc: None
+
+        Svc-->>Ctrl: InspectionResponse(status="APPROVED", final_price, decision)
+        Ctrl-->>Inspector: 200 OK (status="APPROVED", final_price, decision)
+    else actual_condition != request.declared_condition (пересмотр цены — FR-04)
+        Svc->>TrRepo: save_price_revision(revision: PriceRevision)
+        TrRepo->>DB: INSERT INTO price_revisions (...)
+        DB-->>TrRepo: revision_id
+        TrRepo-->>Svc: PriceRevision
+
+        Svc->>TrRepo: update_request_status(request_id, "PRICE_REVISION_PENDING", final_price)
+        TrRepo->>DB: UPDATE trade_in_requests SET status='PRICE_REVISION_PENDING', final_price=...
+        DB-->>TrRepo: rows_affected=1
+        TrRepo-->>Svc: TradeInRequest
+
+        Svc->>Pub: publish_price_revised(request_id, old_price, new_price, expires_at)
+        Pub->>Broker: publish(routing_key="price.revised", payload)
+        Broker-->>Pub: ack
+        Pub-->>Svc: None
+
+        Svc-->>Ctrl: InspectionResponse(status="PRICE_REVISION_PENDING", final_price, decision)
+        Ctrl-->>Inspector: 200 OK (status="PRICE_REVISION_PENDING", final_price, decision)
+    end
